@@ -4119,7 +4119,7 @@ Testbed::NetworkDims Testbed::network_dims() const {
 	}
 }
 
-void Testbed::reset_network(bool clear_density_grid) {
+void Testbed::reset_network(bool clear_density_grid, bool reset_camera_extrinsics) {
 	m_sdf.iou_decay = 0;
 
 	m_rng = default_rng_t{m_seed};
@@ -4139,7 +4139,9 @@ void Testbed::reset_network(bool clear_density_grid) {
 	m_nerf.training.error_map.is_cdf_valid = false;
 	m_nerf.training.density_grid_rng = default_rng_t{m_rng.next_uint()};
 
-	m_nerf.training.reset_camera_extrinsics();
+	if (reset_camera_extrinsics) {
+		m_nerf.training.reset_camera_extrinsics();
+	}
 
 	if (clear_density_grid) {
 		m_nerf.density_grid.memset(0);

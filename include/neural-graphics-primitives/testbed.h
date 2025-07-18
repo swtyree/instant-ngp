@@ -431,7 +431,7 @@ public:
 	void reset_accumulation(bool due_to_camera_movement = false, bool immediate_redraw = true);
 	void redraw_next_frame() { m_render_skip_due_to_lack_of_camera_movement_counter = 0; }
 	static ELossType string_to_loss_type(const std::string& str);
-	void reset_network(bool clear_density_grid = true);
+	void reset_network(bool clear_density_grid = true, bool reset_camera_extrinsics = true);
 	void create_empty_nerf_dataset(size_t n_images, int aabb_scale = 1, bool is_hdr = false);
 	void load_nerf(const fs::path& data_path);
 	void load_nerf_post();

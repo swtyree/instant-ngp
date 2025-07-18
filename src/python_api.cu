@@ -525,7 +525,7 @@ PYBIND11_MODULE(pyngp, m) {
 			py::arg("shutter_fraction") = 1.0f
 		)
 		.def("train", &Testbed::train, py::call_guard<py::gil_scoped_release>(), "Perform a single training step with a specified batch size.")
-		.def("reset", &Testbed::reset_network, py::arg("reset_density_grid") = true, "Reset training.")
+		.def("reset", &Testbed::reset_network, py::arg("reset_density_grid") = true, py::arg("reset_camera_extrinsics") = true, "Reset training.")
 		.def("reset_camera", &Testbed::reset_camera, "Reset camera to default state.")
 		.def(
 			"reset_accumulation",
