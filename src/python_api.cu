@@ -835,6 +835,7 @@ PYBIND11_MODULE(pyngp, m) {
 			py::arg("frame_idx"),
 			"return the 3x4 transformation matrix of given training frame"
 		)
+		.def("export_camera_extrinsics", &Testbed::Nerf::Training::export_camera_extrinsics, py::arg("path"), py::arg("export_extrinsics_in_quat_format")=false, "Export the camera extrinsics to a file.")
 		.def(
 			"set_image",
 			&Testbed::Nerf::Training::set_image,

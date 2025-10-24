@@ -22,6 +22,8 @@ from scenes import *
 
 from tqdm import tqdm
 
+from IPython import embed
+
 import pyngp as ngp # noqa
 
 def parse_args():
@@ -69,6 +71,16 @@ def parse_args():
 
 	parser.add_argument("--sharpen", default=0, help="Set amount of sharpening applied to NeRF training images. Range 0.0 to 1.0.")
 
+	parser.add_argument("--optimize_extrinsics", action="store_true", help="Optimize camera extrinsics during training.")
+	parser.add_argument("--optimize_focal_length", action="store_true", help="Optimize camera focal length during training.")
+	parser.add_argument("--export_extrinsics", default="", help="Filename for exporting optimized camera extrinsics after training.")
+	parser.add_argument("--update_existing_extrinsics", default="", help="If specified, load existing extrinsics from this file and update them with the optimized ones, instead of creating a new file.")
+	parser.add_argument("--extrinsics_learning_rate", type=float, default=1e-3, help="Learning rate for extrinsics optimization.")
+	parser.add_argument("--extrinsics_l2_reg", type=float, default=1e-4, help="L2 regularization for extrinsics optimization.")
+	parser.add_argument("--num_network_resets", type=int, default=0, help="Number of times to reset the network during training. This is useful for training with optimized extrinsics.")
+	parser.add_argument("--network_reset_freq", type=int, default=1000, help="Frequency of network resets during training when optimizing extrinsics.")
+
+	parser.add_argument("--depth_supervision_lambda", type=float, default=0.0, help="Weight for depth supervision during training.")
 
 	return parser.parse_args()
 
@@ -137,6 +149,16 @@ if __name__ == "__main__":
 	testbed.exposure = args.exposure
 	testbed.shall_train = args.train if args.gui else True
 
+	if args.optimize_extrinsics:
+		testbed.nerf.training.optimize_extrinsics = True
+		testbed.nerf.training.extrinsic_learning_rate = args.extrinsics_learning_rate
+		testbed.nerf.training.extrinsic_l2_reg = args.extrinsics_l2_reg
+	
+	if args.optimize_focal_length:
+		testbed.nerf.training.optimize_focal_length = True
+	
+	if args.depth_supervision_lambda > 0:
+		testbed.nerf.training.depth_supervision_lambda = args.depth_supervision_lambda
 
 	network_stem = os.path.splitext(os.path.basename(args.network))[0] if args.network else "base"
 	if testbed.mode == ngp.TestbedMode.Sdf:
@@ -180,8 +202,20 @@ if __name__ == "__main__":
 	if n_steps > 0:
 		with tqdm(desc="Training", total=n_steps, unit="steps") as t:
 			while testbed.frame():
+				# Embed IPython terminal here
 				if testbed.want_repl():
-					repl(testbed)
+					embed()
+				
+				# If aggressively optimizing extrinsics, periodically reset the network
+				# without resetting the extrinsics
+				if args.optimize_extrinsics and args.num_network_resets > 0 and (testbed.training_step+1) % args.network_reset_freq == 0:
+					print(f"Resetting network at training step {testbed.training_step}")
+					testbed.reset(reset_camera_extrinsics=False)
+					args.num_network_resets -= 1
+					if args.num_network_resets <= 0:
+						testbed.nerf.training.extrinsic_learning_rate = 0.004
+						testbed.nerf.training.extrinsic_l2_reg = 1e-4
+
 				# What will happen when training is done?
 				if testbed.training_step >= n_steps:
 					if args.gui:
@@ -197,14 +231,44 @@ if __name__ == "__main__":
 				now = time.monotonic()
 				if now - tqdm_last_update > 0.1:
 					t.update(testbed.training_step - old_training_step)
-					t.set_postfix(loss=testbed.loss)
+					t.set_postfix(loss=f"{testbed.loss:0.6f}")
 					old_training_step = testbed.training_step
 					tqdm_last_update = now
+				
+				# Check an internal problem that sets testbed.shall_train to false
+				if not testbed.shall_train and not args.gui:
+					break
 
 	if args.save_snapshot:
 		os.makedirs(os.path.dirname(args.save_snapshot), exist_ok=True)
 		testbed.save_snapshot(args.save_snapshot, False)
-
+	
+	if args.export_extrinsics:
+		os.makedirs(os.path.dirname(args.export_extrinsics), exist_ok=True)
+		if args.update_existing_extrinsics:
+            # Load existing transforms file and just update the transform matrices
+			with open(args.update_existing_extrinsics) as f:
+				existing_transforms = json.load(f)
+			mapping_fn_to_idx = {
+                frame["file_path"]: frame_idx
+                for frame_idx, frame in enumerate(existing_transforms["frames"])
+            }
+			for frame in existing_transforms["frames"]:
+				frame["optimized"] = False
+			for frame_idx, frame_fn in enumerate(testbed.nerf.training.dataset.paths):
+				frame_mtx = testbed.nerf.training.get_camera_extrinsics(frame_idx)
+				frame_idx_orig = mapping_fn_to_idx.get(frame_fn, None)
+				existing_transforms["frames"][frame_idx_orig][
+				"transform_matrix"
+				] = frame_mtx.tolist() + [[0, 0, 0, 1]]
+				existing_transforms["frames"][frame_idx_orig]["optimized"] = True
+			with open(args.export_extrinsics, "w") as f:
+				json.dump(existing_transforms, f, indent=2)
+				print(f"Exported optimized extrinsics to {args.export_extrinsics}, updated from {args.update_existing_extrinsics}")
+		else:
+			# Use the testbed method to export extrinsics (which loses all metadata and file paths)
+			testbed.nerf.training.export_camera_extrinsics(args.export_extrinsics)
+	
 	if args.test_transforms:
 		print("Evaluating test transforms from ", args.test_transforms)
 		with open(args.test_transforms) as f:
